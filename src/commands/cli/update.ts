@@ -74,12 +74,12 @@ export class CliUpdate extends Command {
       });
     const latestVersion = ghRes.data.tag_name;
     cached = { version: latestVersion, timestamp: new Date() };
-    await fs.writeJson(versionCacheFile, cached);
+    await fs.outputJson(versionCacheFile, cached);
     return latestVersion;
   }
 
   static async displayUpdateHint(command: Command) {
-    const updateAvailable = (await CliUpdate.updateAvailable(command).catch()) ?? false;
+    const updateAvailable = await CliUpdate.updateAvailable(command).catch(() => false);
     if (!updateAvailable) return;
     const installationType = getInstallationType();
     CliUx.ux.log(`\n 📣 ${chalk.bgGreen.bold('   CLI Update Available   ')} 📣`);

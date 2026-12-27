@@ -9,6 +9,7 @@ import {
   deploymentIsRunning,
   getActiveDeploymentTagOrUndefined,
   getAvailableTags,
+  isV17OrLater,
   selectConduitTag,
 } from '../../deploy/utils';
 import { Setup } from '../../deploy/Setup';
@@ -24,7 +25,7 @@ export class DeploySetup extends Command {
       description: 'Enable manual deployment configuration',
     }),
     target: Flags.string({
-      description: 'Specify target tag',
+      description: 'Specify target tag, required for prereleases (e.g. v0.17.0-alpha.14)',
     }),
   };
 
@@ -56,7 +57,7 @@ export class DeploySetup extends Command {
       const setup = new Setup(this, this.userConfiguration, conduitTag);
       await setup.setupEnvironment();
       await DeployStart.startDeployment(this, conduitTag, setup.deploymentConfig);
-      await this.displayDefaultCredentials();
+      this.displayDefaultCredentials(conduitTag);
       // Store Deployment Configuration After Successful Start
       await setup.storeDeploymentConfig();
     }
@@ -94,7 +95,7 @@ export class DeploySetup extends Command {
     }
   }
 
-  private async displayDefaultCredentials() {
+  private displayDefaultCredentials(conduitTag: string) {
     CliUx.ux.log(
       `\n\n 🤫 ${chalk
         .bgRgb(153, 102, 255)
@@ -103,8 +104,12 @@ export class DeploySetup extends Command {
     CliUx.ux.log(
       `${chalk.greenBright('       Username:  ')}${chalk.magentaBright('admin')}`,
     );
+    // Core generates the first password since 0.17
+    const password = isV17OrLater(conduitTag)
+      ? "printed by 'docker logs conduit'"
+      : 'admin';
     CliUx.ux.log(
-      `${chalk.greenBright('       Password:  ')}${chalk.magentaBright('admin')}`,
+      `${chalk.greenBright('       Password:  ')}${chalk.magentaBright(password)}`,
     );
   }
 }

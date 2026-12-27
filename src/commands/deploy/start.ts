@@ -10,6 +10,8 @@ import * as open from 'open';
 import axios from 'axios';
 import chalk = require('chalk');
 
+const UI_TIMEOUT_MS = 3 * 60 * 1000;
+
 export class DeployStart extends Command {
   static description = 'Bring up your local Conduit deployment';
 
@@ -54,7 +56,7 @@ export class DeployStart extends Command {
         composeOptions,
       })
       .catch(err => {
-        CliUx.ux.error(err.message);
+        CliUx.ux.error(err.message ?? 'Docker Compose failed, see its output above.');
         CliUx.ux.exit(-1);
       });
     // Launch Conduit UI
@@ -65,18 +67,25 @@ export class DeployStart extends Command {
     CliUx.ux.log(`\n 💻 ${chalk.bgBlueBright.bold('   Launching Dashboard   ')} 💻`);
     let uiServing = false;
     let warnedOnce = false;
+    const deadline = Date.now() + UI_TIMEOUT_MS;
     while (!uiServing) {
+      if (Date.now() > deadline) {
+        CliUx.ux.warn(
+          "The dashboard does not answer at http://localhost:8080 yet. Check 'docker logs conduit-ui'.",
+        );
+        return;
+      }
       await axios
-        .get('http://localhost:8080')
+        .get('http://localhost:8080', { timeout: 10000 })
         .then(() => (uiServing = true))
-        .catch(() => {
+        .catch(async () => {
           if (!warnedOnce) {
             CliUx.ux.log(chalk.italic('    This may take a while...'));
             warnedOnce = true;
           }
-          sleep(1000);
+          await sleep(1000);
         });
     }
-    await open('http://localhost:8080');
+    await open('http://localhost:8080').catch(() => undefined);
   }
 }

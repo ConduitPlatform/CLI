@@ -34,12 +34,13 @@ export class Docker {
       .then(v => v.Volumes.map(info => info.Name));
   }
 
+  /** Returns whether the volume is gone, which includes volumes that never existed. */
   async removeVolume(name: string) {
     const volume = this.docker.getVolume(name);
     return volume
       .remove()
       .then(_ => true)
-      .catch(_ => false);
+      .catch(err => err.statusCode === 404);
   }
 
   private assertAvailable() {

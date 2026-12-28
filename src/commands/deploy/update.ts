@@ -1,5 +1,5 @@
 import { CliUx, Command, Flags } from '@oclif/core';
-import { TagComparison } from '../../deploy/types';
+import { DeploymentConfiguration, TagComparison } from '../../deploy/types';
 import {
   abortAsEnemies,
   compareTags,
@@ -7,14 +7,18 @@ import {
   getActiveDeploymentUiTag,
   getAvailableTags,
   getMatchingUiTag,
+  getTargetDeploymentPaths,
+  isV17OrLater,
   selectConduitTag,
 } from '../../deploy/utils';
 import { booleanPrompt } from '../../utils/cli';
 import { DeployRemove } from './rm';
 import { DeployStart } from './start';
+import { DeployStop } from './stop';
 import { CliUpdate } from '../cli/update';
-import { Setup } from '../../deploy/Setup';
+import { Setup, UPGRADE_GUIDE } from '../../deploy/Setup';
 import { Docker } from '../../docker';
+import * as fs from 'fs-extra';
 
 export class DeployUpdate extends Command {
   static description = 'Update your local Conduit deployment';
@@ -23,7 +27,7 @@ export class DeployUpdate extends Command {
       description: 'Enable manual deployment configuration',
     }),
     target: Flags.string({
-      description: 'Specify target tag',
+      description: 'Specify target tag, required for prereleases (e.g. v0.17.0-alpha.14)',
     }),
   };
 
@@ -47,6 +51,21 @@ export class DeployUpdate extends Command {
     );
     // Check For Updates
     const tagComparison = await this.availableUpdate(currentConduitTag);
+    if (isV17OrLater(currentConduitTag) !== isV17OrLater(this.targetConduitTag)) {
+      const latestV16 = conduitTags.find(tag => !isV17OrLater(tag));
+      const updateV16 =
+        latestV16 &&
+        compareTags(currentConduitTag, latestV16) === TagComparison.SecondIsNewer;
+      CliUx.ux.error(
+        `Conduit ${this.targetConduitTag} cannot use the database of ${currentConduitTag}, so this update is not automatic. ` +
+          `To keep the data, follow ${UPGRADE_GUIDE}. ` +
+          `To discard it, run 'conduit deploy rm --wipe-data' and then 'conduit deploy setup'.` +
+          (updateV16
+            ? ` To stay on 0.16, run 'conduit deploy update --target ${latestV16}'.`
+            : ''),
+        { exit: -1 },
+      );
+    }
     // Compare Tags
     if (tagComparison === TagComparison.FirstIsNewer) {
       // Current tag is more recent => Redeploy, Wipe Data
@@ -71,11 +90,21 @@ export class DeployUpdate extends Command {
     if (!accept) {
       abortAsEnemies();
     }
-    // Remove Existing Deployment
-    const removeArgs = [...(this.wipeData ? ['--wipe-data'] : []), '--defaults'];
-    await DeployRemove.run(removeArgs);
+    const { deploymentConfigPath } = getTargetDeploymentPaths(this);
+    const { modules }: DeploymentConfiguration = fs.readJSONSync(deploymentConfigPath);
+    // 0.16 keeps the data of PostgreSQL in an anonymous volume, which is lost with its container.
+    // Compose moves the volume to the new container if the old one still exists.
+    const keepContainers =
+      !this.wipeData && !isV17OrLater(currentConduitTag) && modules.includes('postgres');
+    if (keepContainers) {
+      await DeployStop.run();
+    } else {
+      // Remove Existing Deployment
+      const removeArgs = [...(this.wipeData ? ['--wipe-data'] : []), '--defaults'];
+      await DeployRemove.run(removeArgs);
+    }
     // Setup New Deployment
-    const setup = new Setup(this, userConfiguration, this.targetConduitTag);
+    const setup = new Setup(this, userConfiguration, this.targetConduitTag, modules);
     await setup.setupEnvironment();
     // Start New Deployment
     await DeployStart.startDeployment(
@@ -84,6 +113,7 @@ export class DeployUpdate extends Command {
       setup.deploymentConfig,
     );
     // Update Deployment Configuration After Successful Start
+    fs.removeSync(deploymentConfigPath);
     await setup.storeDeploymentConfig();
   }
 

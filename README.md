@@ -40,6 +40,7 @@ Conduit's CLI supports both v2 and v1. The former comes pre-installed with the l
 <!-- toc -->
 * [Conduit CLI](#conduit-cli)
 * [Limitations](#limitations)
+* [Local Deployments](#local-deployments)
 * [Usage](#usage)
 * [Commands](#commands)
 * [Roadmap](#roadmap)
@@ -50,6 +51,20 @@ Conduit's CLI supports both v2 and v1. The former comes pre-installed with the l
 While the CLI is capable of bootstrapping any Conduit release, including legacy ones,
  `generateSchema` and `generateClient` commands currently require that you target >= v0.14.5.
 
+# Local Deployments
+`conduit deploy setup` deploys the latest stable version. Prereleases need `--target`.
+
+Conduit 0.17 has no default secrets, so the CLI generates them. They are stored in `secrets.json` in the `deploy`
+folder of the CLI's configuration directory (`~/.config/@conduitplatform/cli` on Linux), next to the file of your
+deployment, and only you can read them. `CORE_MASTER_KEY` is the master key of the admin API. The secrets are kept until
+you wipe the data with `conduit deploy rm --wipe-data`. The first password of the `admin` user is printed by
+`docker logs conduit`.
+
+A deployment of 0.16 cannot be updated to 0.17 automatically, because the new database images cannot open its data.
+See the [upgrade steps](https://github.com/ConduitPlatform/Conduit/tree/main/deploy/docker#upgrading-from-016). Newer
+releases of 0.16 need `--target`, for example `conduit deploy update --target v0.16.36`. Update the CLI before you run
+`conduit deploy update`: version 0.0.15 and older remove a deployment of 0.16 before they fail to set up 0.17.
+
 # Usage
 <!-- usage -->
 ```sh-session
@@ -57,7 +72,7 @@ $ npm install -g @conduitplatform/cli
 $ conduit COMMAND
 running command...
 $ conduit (--version|-v)
-@conduitplatform/cli/0.0.7 linux-x64 node-v16.15.0
+@conduitplatform/cli/0.0.15 linux-x64 node-v24.24.0
 $ conduit --help [COMMAND]
 USAGE
   $ conduit COMMAND
@@ -117,7 +132,7 @@ USAGE
 
 FLAGS
   --config          Enable manual deployment configuration
-  --target=<value>  Specify target tag
+  --target=<value>  Specify target tag, required for prereleases (e.g. v0.17.0-alpha.14)
 
 DESCRIPTION
   Bootstrap a local Conduit deployment
@@ -157,7 +172,7 @@ USAGE
 
 FLAGS
   --config          Enable manual deployment configuration
-  --target=<value>  Specify target tag
+  --target=<value>  Specify target tag, required for prereleases (e.g. v0.17.0-alpha.14)
 
 DESCRIPTION
   Update your local Conduit deployment
@@ -212,7 +227,7 @@ EXAMPLES
   Generating schemas
 ```
 
-_See code: [src/commands/generateSchema.ts](https://github.com/ConduitPlatform/CLI/blob/v0.0.5/src/commands/generateSchema.ts)_
+_See code: [src/commands/generateSchema.ts](https://github.com/ConduitPlatform/CLI/blob/v0.0.15/src/commands/generateSchema.ts)_
 
 ## `conduit help [COMMAND]`
 
@@ -255,7 +270,7 @@ EXAMPLES
   Login Successful!
 ```
 
-_See code: [src/commands/init.ts](https://github.com/ConduitPlatform/CLI/blob/v0.0.5/src/commands/init.ts)_
+_See code: [src/commands/init.ts](https://github.com/ConduitPlatform/CLI/blob/v0.0.15/src/commands/init.ts)_
 <!-- commandsstop -->
 
 # Roadmap

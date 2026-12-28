@@ -41,7 +41,7 @@ export class DeployStop extends Command {
         composeOptions,
       })
       .catch(err => {
-        CliUx.ux.error(err.message);
+        CliUx.ux.error(err.message ?? 'Docker Compose failed, see its output above.');
         CliUx.ux.exit(-1);
       });
   }

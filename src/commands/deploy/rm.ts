@@ -6,7 +6,7 @@ import {
   getTargetDeploymentPaths,
   getActiveDeploymentTag,
   unsetActiveDeployment,
-  deploymentIsRunning,
+  getSecretsPath,
 } from '../../deploy/utils';
 import { booleanPrompt } from '../../utils/cli';
 import { DeploymentConfiguration } from '../../deploy/types';
@@ -53,9 +53,6 @@ export class DeployRemove extends Command {
     // Retrieve User Configuration
     this.deploymentConfig = await fs.readJSONSync(deploymentConfigPath);
     const composeOptions = this.deploymentConfig.modules.map(m => ['--profile', m]);
-    if (this.wipeData) {
-      composeOptions.push(['-v']);
-    }
     const env = {
       ...JSON.parse(JSON.stringify(process.env)),
       ...this.deploymentConfig.environment,
@@ -71,10 +68,8 @@ export class DeployRemove extends Command {
         'no',
       );
     }
-    // Stop Deployment
-    if (await deploymentIsRunning(this)) {
-      await DeployStop.run();
-    }
+    // Stop Deployment, also when only some of its containers are still running
+    await DeployStop.run();
     // Run Docker Compose
     await this.docker.compose
       .rm({
@@ -82,9 +77,11 @@ export class DeployRemove extends Command {
         env,
         log: true,
         composeOptions,
+        // Anonymous volumes: PostgreSQL kept its data in one until 0.17
+        commandOptions: this.wipeData ? ['-v'] : [],
       })
       .catch(err => {
-        CliUx.ux.error(err.message);
+        CliUx.ux.error(err.message ?? 'Docker Compose failed, see its output above.');
         CliUx.ux.exit(-1);
       });
     // Remove Named Volumes
@@ -105,12 +102,21 @@ export class DeployRemove extends Command {
     // Retrieve Defined Modules
     const composeFile = parse(fs.readFileSync(this.composePath, 'utf8'));
     const definedVolumes = Object.keys(composeFile.volumes ?? {});
-    // Find Used Modules
-    let volumes: string[] = [];
+    // Remove those of this deployment only
+    const project = this.deploymentConfig.environment.COMPOSE_PROJECT_NAME;
+    const remaining: string[] = [];
     for (const vol of definedVolumes) {
-      const matches = await this.docker.listVolumes(vol);
-      volumes = volumes.concat(matches);
+      const name = `${project}_${vol}`;
+      if (!(await this.docker.removeVolume(name))) remaining.push(name);
     }
-    volumes.forEach(v => this.docker.removeVolume(v));
+    if (remaining.length > 0) {
+      // Without the secrets, the data in these volumes could not be opened anymore
+      CliUx.ux.error(
+        `Could not remove the volumes ${remaining.join(', ')}. ` +
+          `Remove the containers that use them, and run 'conduit deploy rm --wipe-data' again.`,
+        { exit: -1 },
+      );
+    }
+    fs.removeSync(getSecretsPath(this));
   }
 }

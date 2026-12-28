@@ -70,6 +70,11 @@ export function getActiveDeploymentTagOrUndefined(command: Command) {
   return _getActiveDeploymentTag(command, false);
 }
 
+/** Generated secrets. They belong to the data volumes, so they are kept until the data is wiped. */
+export function getSecretsPath(command: Command) {
+  return path.join(getBaseDeploymentPaths(command).configBasePath, 'secrets.json');
+}
+
 export function unsetActiveDeployment(command: Command) {
   const { configBasePath } = getBaseDeploymentPaths(command);
   try {
@@ -85,60 +90,81 @@ export async function deploymentIsRunning(command: Command) {
   }
 }
 
-export function compareTags(tagA: string, tagB: string, depth = 0): TagComparison {
-  // ex format: 'v0.15.1-rc1'
-  const baseVersionA = parseFloat(depth === 0 ? tagA.slice(1) : tagA);
-  const baseVersionB = parseFloat(depth === 0 ? tagB.slice(1) : tagB);
-  if (tagA === tagB) {
-    return TagComparison.Equal;
-  } else if (baseVersionA > baseVersionB) {
-    return TagComparison.FirstIsNewer;
-  } else if (baseVersionA < baseVersionB) {
-    return TagComparison.SecondIsNewer;
-  } else {
-    if (depth < 2) {
-      return compareTags(
-        tagA.slice(tagA.indexOf('.') + 1),
-        tagB.slice(tagB.indexOf('.') + 1),
-        depth + 1,
-      );
-    } else {
-      // release candidate
-      if (!tagA.includes('-') && tagB.includes('-')) return TagComparison.FirstIsNewer;
-      if (tagA.includes('-') && !tagB.includes('-')) return TagComparison.SecondIsNewer;
-      return compareTags(
-        tagA.slice(tagA.indexOf('-rc') + 3),
-        tagB.slice(tagB.indexOf('-rc') + 3),
-        depth + 1,
-      );
-    }
-  }
+/** Splits a tag such as 'v0.17.0-alpha.14' or 'v0.15.1-rc1' into comparable parts. */
+function parseTag(tag: string) {
+  const [version, ...rest] = tag.replace(/^v/, '').split('-');
+  return {
+    version: version.split('.').map(Number),
+    // 'rc1' and 'rc.1' are the same prerelease
+    prerelease: (rest.join('-').match(/[a-z]+|\d+/gi) ?? []).map(p =>
+      /^\d+$/.test(p) ? Number(p) : p,
+    ),
+  };
 }
 
+export function isPrerelease(tag: string) {
+  return parseTag(tag).prerelease.length > 0;
+}
+
+/** Whether a tag belongs to 0.17 or a later version, its prereleases included. */
+export function isV17OrLater(tag: string) {
+  const [major, minor] = parseTag(tag).version;
+  return major > 0 || minor >= 17;
+}
+
+/** Conduit images are tagged without the leading 'v' since 0.17. */
+export function getImageTag(tag: string) {
+  return isV17OrLater(tag) ? tag.replace(/^v/, '') : tag;
+}
+
+export function compareTags(tagA: string, tagB: string): TagComparison {
+  const a = parseTag(tagA);
+  const b = parseTag(tagB);
+  const compareParts = (x: (string | number)[], y: (string | number)[]) => {
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      if (x[i] === y[i]) continue;
+      if (x[i] === undefined) return -1;
+      if (y[i] === undefined) return 1;
+      return x[i] > y[i] ? 1 : -1;
+    }
+    return 0;
+  };
+  let order = compareParts(a.version, b.version);
+  if (order === 0) {
+    // A release is newer than its prereleases
+    order =
+      Number(b.prerelease.length > 0) - Number(a.prerelease.length > 0) ||
+      compareParts(a.prerelease, b.prerelease);
+  }
+  if (order === 0) return TagComparison.Equal;
+  return order > 0 ? TagComparison.FirstIsNewer : TagComparison.SecondIsNewer;
+}
+
+function newestFirst(a: string, b: string) {
+  const order = compareTags(a, b);
+  if (order === TagComparison.Equal) return 0;
+  return order === TagComparison.FirstIsNewer ? -1 : 1;
+}
+
+/** Supported tags: releases first, then prereleases, each from the newest to the oldest. */
 export async function getAvailableTags(repo: 'Conduit' | 'Conduit-UI') {
-  const MIN_SUPPORTED_VERSION = 0.15;
+  const MIN_SUPPORTED_VERSION = 'v0.15.0-0';
   const res = await axios.get(
-    `https://api.github.com/repos/ConduitPlatform/${repo}/releases`,
+    `https://api.github.com/repos/ConduitPlatform/${repo}/releases?per_page=100`,
     { headers: { Accept: 'application/vnd.github.v3+json' } },
   );
-  const releases: string[] = [];
-  const rcReleases: string[] = [];
-  res.data.forEach((release: any) => {
-    if (!release.tag_name.startsWith('v')) return;
-    if (parseFloat(release.tag_name.slice(1)) < MIN_SUPPORTED_VERSION) return;
-    if (release.tag_name.indexOf('-') === -1) {
-      releases.push(release.tag_name);
-    } else {
-      rcReleases.push(release.tag_name);
-    }
-  });
-  releases.sort(semanticSort).reverse();
-  rcReleases.sort(semanticSort).reverse();
-  releases.push(...rcReleases);
-  if (releases.length === 0) {
+  const tags: string[] = res.data
+    .map((release: any) => release.tag_name)
+    .filter(
+      (tag: string) =>
+        /^v\d+\.\d+\.\d+/.test(tag) &&
+        compareTags(tag, MIN_SUPPORTED_VERSION) === TagComparison.FirstIsNewer,
+    )
+    .sort(newestFirst);
+  if (tags.length === 0) {
     CliUx.ux.error(`No supported ${repo} versions available`, { exit: -1 });
   }
-  return releases;
+  return [...tags.filter(t => !isPrerelease(t)), ...tags.filter(isPrerelease)];
 }
 
 export async function selectConduitTag(
@@ -168,33 +194,22 @@ export async function selectConduitTag(
 }
 
 export async function getMatchingUiTag(conduitTag: string, uiTags: string[]) {
-  // Find Matching Ui Tag
-  const baseVersion = parseFloat(conduitTag.slice(1));
-  const pointReleases = uiTags.filter(tag => {
-    const targetMajor = conduitTag.slice(baseVersion < 1 ? 3 : 1);
-    const tagMajor = tag.slice(baseVersion < 1 ? 3 : 1);
-    return parseInt(targetMajor) === parseInt(tagMajor);
-  });
-  pointReleases.sort(semanticSort).reverse();
-  const stableReleases: string[] = [];
-  const rcReleases: string[] = [];
-  pointReleases.forEach(r => {
-    if (r.includes('-')) {
-      rcReleases.push(r);
-    } else {
-      stableReleases.push(r);
-    }
-  });
-  if (stableReleases.length > 0) {
-    return pointReleases[0];
-  } else if (rcReleases.length > 0) {
-    return rcReleases[0];
-  } else {
+  const [major, minor] = parseTag(conduitTag).version;
+  const matching = uiTags
+    .filter(tag => {
+      const { version } = parseTag(tag);
+      return version[0] === major && version[1] === minor;
+    })
+    .sort(newestFirst);
+  // A prerelease only when there is no release yet
+  const tag = matching.find(t => !isPrerelease(t)) ?? matching[0];
+  if (!tag) {
     CliUx.ux.error(
       `Could not locate a compatible Conduit UI release for Conduit ${conduitTag}`,
       { exit: -1 },
     );
   }
+  return tag;
 }
 
 export function assertValidConduitTag(conduitTags: string[], targetTag: string) {
@@ -225,9 +240,3 @@ export function abortAsEnemies() {
   CliUx.ux.log(abortLines[Math.floor(Math.random() * abortLines.length)]);
   CliUx.ux.exit(0);
 }
-
-const semanticSort = (a: string, b: string) => {
-  const a1 = a.split('.').map(x => +x || 0);
-  const b1 = b.split('.').map(x => +x || 0);
-  return a1.reduce((acc, curr, i) => acc || curr - b1[i] || b1.length - a1.length, 0);
-};

@@ -5,6 +5,8 @@ on:
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Set env
@@ -26,14 +28,16 @@ jobs:
         run: yarn
       - name: Test
         run: yarn test
+      - name: Pack tarballs
+        # Node 24 has no builds for 32-bit ARM and 32-bit Windows. npm publish empties dist.
+        run: |
+          npx oclif pack tarballs --no-xz --targets=darwin-arm64,darwin-x64,linux-x64,win32-x64
+          mkdir -p tarballs && mv dist/*.tar.gz tarballs/
       - name: actually_publish
         run: npm publish --access public
         env:
           NODE_AUTH_TOKEN: "${{ secrets.NPM_PUBLISH_TOKEN }}"
-      - run: npx oclif pack tarballs --no-xz
-      - uses: "marvinpinto/action-automatic-releases@latest"
-        with:
-          repo_token: "${{ secrets.GITHUB_TOKEN }}"
-          prerelease: false
-          files: |
-            ./dist/*.tar.gz   
+      - name: Create the GitHub release
+        run: gh release create "$RELEASE_VERSION" tarballs/*.tar.gz --verify-tag --generate-notes --title "$RELEASE_VERSION"
+        env:
+          GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"

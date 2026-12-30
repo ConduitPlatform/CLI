@@ -37,7 +37,13 @@ jobs:
         run: npm publish --access public
         env:
           NODE_AUTH_TOKEN: "${{ secrets.NPM_PUBLISH_TOKEN }}"
-      - name: Create the GitHub release
-        run: gh release create "$RELEASE_VERSION" tarballs/*.tar.gz --verify-tag --generate-notes --title "$RELEASE_VERSION"
+      - name: Add the tarballs to the GitHub release
+        # The release exists already if it was published in the browser, which creates the tag.
+        run: |
+          if gh release view "$RELEASE_VERSION" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_VERSION" tarballs/*.tar.gz --clobber
+          else
+            gh release create "$RELEASE_VERSION" tarballs/*.tar.gz --verify-tag --generate-notes --title "$RELEASE_VERSION"
+          fi
         env:
           GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"

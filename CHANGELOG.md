@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.0.16](https://github.com/ConduitPlatform/CLI/compare/v0.0.15...v0.0.16) (2026-12-30)
+
+
+### Features
+
+* **deploy:** support Conduit 0.17 and keep data in updates ([#43](https://github.com/ConduitPlatform/CLI/issues/43)) ([922be58](https://github.com/ConduitPlatform/CLI/commit/922be588d86523e727fe53ce35854f12a536b8e6))
+
+
+### Bug Fixes
+
+* **cli:** keep commands running when the update check fails ([#43](https://github.com/ConduitPlatform/CLI/issues/43)) ([922be58](https://github.com/ConduitPlatform/CLI/commit/922be588d86523e727fe53ce35854f12a536b8e6))
+
 ### [0.0.15](https://github.com/ConduitPlatform/CLI/compare/v0.0.14...v0.0.15) (2023-01-27)
 
 

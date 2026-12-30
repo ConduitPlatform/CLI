@@ -1,8 +1,14 @@
 #!/usr/bin/env node
 
 const oclif = require("@oclif/core");
+const { redactTokens } = require("../dist/state/flags");
 
 oclif
   .run()
   .then(require("@oclif/core/flush"))
-  .catch(require("@oclif/core/handle"));
+  .catch(error => {
+    // errors raised before a command runs, like 'command not found', repeat the arguments
+    if (error?.message) error.message = redactTokens(error.message);
+    if (error?.stack) error.stack = redactTokens(error.stack);
+    return require("@oclif/core/handle")(error);
+  });

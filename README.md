@@ -41,6 +41,7 @@ Conduit's CLI supports both v2 and v1. The former comes pre-installed with the l
 * [Conduit CLI](#conduit-cli)
 * [Limitations](#limitations)
 * [Local Deployments](#local-deployments)
+* [State Files](#state-files)
 * [Usage](#usage)
 * [Commands](#commands)
 * [Roadmap](#roadmap)
@@ -64,6 +65,35 @@ A deployment of 0.16 cannot be updated to 0.17 automatically, because the new da
 See the [upgrade steps](https://github.com/ConduitPlatform/Conduit/tree/main/deploy/docker#upgrading-from-016). Newer
 releases of 0.16 need `--target`, for example `conduit deploy update --target v0.16.36`. Update the CLI before you run
 `conduit deploy update`: version 0.0.15 and older remove a deployment of 0.16 before they fail to set up 0.17.
+
+# State Files
+`conduit state pull` writes what your app defines on a server to JSON files, and `conduit state diff` compares these files
+with a server, for example another environment. Both only read from the server, and need Conduit 0.17 or newer.
+
+```sh
+export CONDUIT_URL=https://admin.example.com # or --url, the address of the admin API
+export CONDUIT_TOKEN=cdt_...                 # an admin API token
+conduit state pull                           # writes into ./conduit, or --dir
+conduit state diff --exit-code
+```
+
+| Folder        | Content                                                                                   |
+|---------------|-------------------------------------------------------------------------------------------|
+| `schemas/`    | Schemas owned by `database` (created through the admin API or panel), with CMS on or off   |
+| `extensions/` | Fields that the admin API added to any schema, also to one of a module                     |
+| `endpoints/`  | Custom endpoints                                                                           |
+
+Schemas of modules (yours or Conduit's) and the extensions they add are not included, as the code of the module declares
+them. Settings and secrets are not included. Ids, dates and derived values are left out, and schemas are referred to by
+name. Values that you wrote into a query or an assignment are kept as they are, even if they are ids of one environment.
+
+Vector indexes that were added to an existing schema (`/database/schemas/:id/vector-indexes`) are not part of the schema
+on the server, so `pull` does not include them and `diff` does not compare them. Vector indexes declared in the model
+options of a schema are included.
+
+`pull` keeps files of objects that the server does not have, and lists them. It stops without writing if a name cannot be
+a file name, or if two names differ only by letter case. `diff` exits with 0, or with 1 if `--exit-code` is set and there
+are differences. Errors exit with 2. These commands connect to the server directly: they do not use `HTTPS_PROXY`.
 
 # Usage
 <!-- usage -->
@@ -93,6 +123,8 @@ USAGE
 * [`conduit generateSchema [PATH]`](#conduit-generateschema-path)
 * [`conduit help [COMMAND]`](#conduit-help-command)
 * [`conduit init`](#conduit-init)
+* [`conduit state diff`](#conduit-state-diff)
+* [`conduit state pull`](#conduit-state-pull)
 
 ## `conduit cli update`
 
@@ -271,6 +303,52 @@ EXAMPLES
 ```
 
 _See code: [src/commands/init.ts](https://github.com/ConduitPlatform/CLI/blob/v0.0.15/src/commands/init.ts)_
+
+## `conduit state diff`
+
+Compare the state files with a server
+
+```
+USAGE
+  $ conduit state diff [--url <value>] [--dir <value>] [--json] [--exit-code]
+
+FLAGS
+  --dir=<value>  [default: conduit] Directory of the state files
+  --exit-code    Exit with 1 if there are differences
+  --json         Print the differences as JSON
+  --url=<value>  Address of the admin API, instead of CONDUIT_URL
+
+DESCRIPTION
+  Compare the state files with a server
+
+  Reads the admin API token from CONDUIT_TOKEN. Nothing is changed on the server or in the files.
+
+  With --exit-code, exits with 1 if there are differences. Errors exit with 2.
+
+EXAMPLES
+  $ conduit state diff --url https://admin.example.com --exit-code
+```
+
+## `conduit state pull`
+
+Write the CMS schemas, schema extensions and custom endpoints of a server to files
+
+```
+USAGE
+  $ conduit state pull [--url <value>] [--dir <value>]
+
+FLAGS
+  --dir=<value>  [default: conduit] Directory of the state files
+  --url=<value>  Address of the admin API, instead of CONDUIT_URL
+
+DESCRIPTION
+  Write the CMS schemas, schema extensions and custom endpoints of a server to files
+
+  Reads the admin API token from CONDUIT_TOKEN. Nothing is changed on the server, and no file is deleted.
+
+EXAMPLES
+  $ CONDUIT_TOKEN=cdt_... conduit state pull --url https://admin.example.com
+```
 <!-- commandsstop -->
 
 # Roadmap
